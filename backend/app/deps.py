@@ -2,86 +2,60 @@
 deps.py
 =======
 
-"Dependencies" sind FastAPI's Mechanismus, um wiederverwendbare Logik
-(z.B. "hole die aktuelle DB-Session" oder "prüfe, wer eingeloggt ist")
-in Routen einzuhängen, ohne sie in jeder einzelnen Route neu zu schreiben.
+FastAPI Dependencies für die Authelia-Header-basierte Authentifizierung.
 
-Wie benutzt man eine Dependency?
-------------------------------------
-In einer Route schreibt man z.B.:
+Da Authelia als Reverse-Proxy-Guard eingesetzt wird, enthält jede Anfrage,
+die das Backend erreicht, bereits verifizierte HTTP-Header von Authelia.
+Wir müssen kein Token validieren - wir lesen nur die Header aus.
 
-    @router.get("/me")
-    def read_me(current_user: User = Depends(get_current_user)):
-        return current_user
+Authelia-Header, die nach erfolgreicher Authentifizierung gesetzt werden:
+  Remote-User   → Benutzername (z.B. "thomas")
+  Remote-Name   → Vollständiger Name (z.B. "Thomas Collisi")
+  Remote-Email  → E-Mail-Adresse
+  Remote-Groups → Kommagetrennte Gruppen (z.B. "admins,users")
 
-FastAPI ruft dann automatisch get_current_user() auf, BEVOR der eigentliche
-Routen-Code läuft, und reicht das Ergebnis als Parameter rein. Schlägt die
-Dependency fehl (z.B. ungültiges Token), wird die Route gar nicht erst
-aufgerufen - stattdessen direkt der Fehler (z.B. 401) zurückgegeben.
-
-Das hält den Code in den eigentlichen Routen schlank und DRY (Don't Repeat
-Yourself), weil Auth-Logik nicht in jeder Route einzeln dupliziert wird.
+Sicherheitshinweis:
+  Diese Dependency vertraut den Headern bedingungslos. Das ist sicher,
+  WEIL der Backend-Port nicht direkt von außen erreichbar ist (Docker
+  `expose` statt `ports`). Caddy/Authelia setzen die Header und
+  überschreiben dabei jeden gleichnamigen Client-Header.
 """
 
-from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy.orm import Session
-
-from app.database import get_db
-from app.auth import decode_access_token
-from app.models import User
-
-# --- OAuth2PasswordBearer ---
-# Dies ist ein "Helfer", der FastAPI sagt: "Erwarte einen Bearer-Token im
-# Authorization-Header". `tokenUrl` zeigt auf unseren Login-Endpoint und
-# wird NUR für die automatische /docs-Oberfläche genutzt (damit man dort
-# direkt einen "Authorize"-Button zum Einloggen sieht) - hat aber sonst
-# keine funktionale Auswirkung auf unsere eigene Login-Logik.
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
+from fastapi import Request, HTTPException, status
+from app.schemas import AutheliaUser
 
 
-def get_current_user(
-    token: str = Depends(oauth2_scheme),
-    db: Session = Depends(get_db),
-) -> User:
+def get_current_user(request: Request) -> AutheliaUser:
     """
-    Ermittelt den aktuell eingeloggten User anhand des mitgeschickten JWT-Tokens.
+    Liest den aktuell eingeloggten User aus den Authelia-Headern.
 
-    Ablauf:
-    1. FastAPI extrahiert automatisch den Token aus dem
-       "Authorization: Bearer <token>"-Header (dank oauth2_scheme).
-    2. Wir validieren das Token und holen die enthaltene User-ID.
-    3. Wir laden den zugehörigen User aus der Datenbank.
-    4. Existiert kein gültiger User dazu, lehnen wir die Anfrage mit
-       401 Unauthorized ab.
+    FastAPI ruft diese Dependency automatisch auf, wenn eine Route
+    `current_user: AutheliaUser = Depends(get_current_user)` definiert.
 
-    Diese Funktion wird als Dependency in JEDER geschützten Route verwendet,
-    z.B.: `current_user: User = Depends(get_current_user)`
+    Ist der Remote-User-Header leer, wurde die Anfrage nicht durch
+    Authelia authentifiziert - wir lehnen sie mit 401 ab.
+    In Produktionsbetrieb hinter Caddy+Authelia sollte das nie passieren,
+    ist aber eine sinnvolle Absicherung für direkte Aufrufe in der
+    Entwicklung (z.B. wenn man das Backend direkt aufruft ohne Proxy).
     """
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Konnte Anmeldedaten nicht validieren",
-        # Dieser Header ist Teil des OAuth2-Standards und sagt dem Client,
-        # WIE er sich authentifizieren soll - hilfreich für Debugging-Tools.
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    username = request.headers.get("Remote-User", "").strip()
 
-    user_id = decode_access_token(token)
-    if user_id is None:
-        # Token ist abgelaufen, manipuliert, oder generell ungültig.
-        raise credentials_exception
-
-    user = db.query(User).filter(User.id == user_id).first()
-    if user is None:
-        # Token war zwar technisch gültig, aber der User existiert nicht
-        # mehr (z.B. wurde der Account zwischenzeitlich gelöscht).
-        raise credentials_exception
-
-    if not user.is_active:
-        # User-Account wurde deaktiviert/gesperrt.
+    if not username:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Dieser Account wurde deaktiviert",
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=(
+                "Kein authentifizierter Benutzer gefunden. "
+                "Stelle sicher, dass die Anfrage über Caddy+Authelia läuft."
+            ),
         )
 
-    return user
+    return AutheliaUser(
+        username=username,
+        name=request.headers.get("Remote-Name", username),
+        email=request.headers.get("Remote-Email", ""),
+        groups=[
+            g.strip()
+            for g in request.headers.get("Remote-Groups", "").split(",")
+            if g.strip()
+        ],
+    )

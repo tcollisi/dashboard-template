@@ -1,0 +1,71 @@
+# caddy/Caddyfile-snippet
+# ========================
+#
+# Dieses Snippet in dein bestehendes Caddyfile auf server.collisi.com einfügen.
+#
+# Voraussetzungen:
+#   - Authelia läuft bereits auf auth.collisi.com (du hast das schon eingerichtet)
+#   - Das dashboard-template läuft per Docker Compose auf dem Server
+#     (Frontend auf Port 80 intern, Backend auf Port 8000 intern)
+#
+# Anpassen:
+#   - "dashboard.collisi.com" → deine gewünschte Subdomain
+#   - "auth.collisi.com"      → deine Authelia-Domain (unveränderst falls gleich)
+#   - Die Docker-Netzwerk-IPs oder Container-Namen ggf. anpassen
+
+# -----------------------------------------------------------------------
+# Authelia Forward-Auth Snippet (Wiederverwendbar)
+# -----------------------------------------------------------------------
+# Dieses Snippet prüft bei jeder Anfrage, ob der User bei Authelia
+# eingeloggt ist. Ist er es nicht, leitet Authelia zum Login um.
+# Ist er eingeloggt, setzt Authelia die Remote-* Header und gibt frei.
+
+(authelia_guard) {
+    forward_auth authelia:9091 {
+        # Authelia-Verify-Endpoint: prüft die Session und gibt Antwort
+        uri /api/authz/forward-auth
+
+        # Diese Header von Authelia's Antwort in den Request übernehmen.
+        # Sie landen dann beim Backend und werden in deps.py ausgelesen.
+        copy_headers Remote-User Remote-Name Remote-Groups Remote-Email
+
+        # Wohin Authelia umleitet, wenn niemand eingeloggt ist:
+        @unauthorized status 401
+        handle_response @unauthorized {
+            redir * https://auth.collisi.com/?rd={scheme}://{host}{uri} 302
+        }
+    }
+}
+
+# -----------------------------------------------------------------------
+# Dashboard-App
+# -----------------------------------------------------------------------
+dashboard.collisi.com {
+    # TLS automatisch via Let's Encrypt (Caddy macht das von selbst)
+    tls {
+        # Optional: eigenes Zertifikat angeben, sonst automatisch
+    }
+
+    # Authelia-Guard für alle Requests aktivieren
+    import authelia_guard
+
+    # WebSocket-Verbindungen zum Backend durchleiten
+    handle /ws {
+        reverse_proxy dashboard-backend:8000 {
+            # WebSocket-Upgrade-Header weiterleiten
+            header_up Upgrade {http.upgrade}
+            header_up Connection "upgrade"
+        }
+    }
+
+    # API-Anfragen ans FastAPI-Backend
+    handle /api/* {
+        uri strip_prefix /api
+        reverse_proxy dashboard-backend:8000
+    }
+
+    # Alles andere → React-Frontend (statische Dateien via nginx)
+    handle {
+        reverse_proxy dashboard-frontend:80
+    }
+}

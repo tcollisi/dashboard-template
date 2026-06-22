@@ -2,73 +2,28 @@
  * api/client.ts
  * ==============
  *
- * Zentraler HTTP-Client für ALLE Anfragen ans Backend. Statt in jeder
- * Komponente einzeln `fetch()` mit vollständiger URL und manuell gesetztem
- * Authorization-Header aufzurufen, importieren wir überall einfach dieses
- * vorkonfigurierte `apiClient`-Objekt.
+ * Zentraler HTTP-Client für alle API-Anfragen ans Backend.
  *
- * Warum Axios statt dem eingebauten `fetch()`?
- * ------------------------------------------------
- * Axios bietet praktische Features "out of the box", die man mit fetch()
- * selbst nachbauen müsste:
- * - "Interceptors": Code, der automatisch vor JEDER Anfrage / nach JEDER
- *   Antwort läuft (wir nutzen das unten für den Auth-Header und 401-Handling).
- * - Automatisches JSON-Parsing der Antwort (kein response.json() mehr nötig).
- * - Bessere Fehlerbehandlung (Fehler-Responses landen automatisch im catch-Block).
+ * Mit Authelia als Auth-Layer vereinfacht sich der Client deutlich:
+ * - Kein JWT-Token-Management (kein localStorage, kein Authorization-Header)
+ * - Kein 401-Interceptor mit Redirect (Authelia übernimmt das automatisch)
+ *
+ * Authelia setzt eine Session-Cookie, die der Browser bei jeder Anfrage
+ * automatisch mitschickt. Läuft die Session ab, leitet Authelia den Browser
+ * automatisch zum Login-Portal um - ohne dass wir das im Frontend behandeln
+ * müssen.
  */
 
-import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
+import axios from "axios";
 
-// Basis-URL für alle Anfragen. "/api" wird von Vite's Dev-Proxy (siehe
-// vite.config.ts) zum Backend weitergeleitet. In Produktion (Docker) läuft
-// das Frontend hinter demselben Reverse-Proxy wie das Backend, daher
-// funktioniert der relative Pfad "/api" dort genauso.
 const apiClient = axios.create({
   baseURL: "/api",
   headers: {
     "Content-Type": "application/json",
   },
+  // `withCredentials: true` sorgt dafür, dass der Browser die Authelia-
+  // Session-Cookies auch bei API-Anfragen mitschickt (wichtig bei CORS).
+  withCredentials: true,
 });
-
-/**
- * Request-Interceptor: Läuft VOR jeder ausgehenden Anfrage.
- *
- * Hängt automatisch den JWT-Token (falls vorhanden) als Authorization-Header
- * an. Das erspart uns, in jeder einzelnen API-Aufruf-Funktion manuell den
- * Header zu setzen - es passiert hier EINMAL, zentral.
- */
-apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  const token = localStorage.getItem("access_token");
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
-
-/**
- * Response-Interceptor: Läuft NACH jeder Antwort (oder bei Fehlern).
- *
- * Reagiert global auf 401 Unauthorized (z.B. weil das Token abgelaufen ist):
- * Statt dass JEDE Komponente einzeln prüfen muss "war die Antwort ein 401?",
- * räumen wir hier zentral auf und schicken den Nutzer zur Login-Seite.
- */
-apiClient.interceptors.response.use(
-  (response) => response,
-  (error: AxiosError) => {
-    if (error.response?.status === 401) {
-      // Token ist ungültig/abgelaufen -> lokal gespeicherten Token entfernen
-      // und zur Login-Seite weiterleiten. Wir nutzen hier bewusst einen
-      // einfachen "harten" Redirect statt React Router's Navigate, da
-      // Interceptors außerhalb des React-Komponentenbaums laufen.
-      localStorage.removeItem("access_token");
-      if (window.location.pathname !== "/login") {
-        window.location.href = "/login";
-      }
-    }
-    // Den Fehler weiterreichen, damit die aufrufende Komponente (z.B. für
-    // eine Fehlermeldung im Formular) trotzdem darauf reagieren kann.
-    return Promise.reject(error);
-  },
-);
 
 export default apiClient;

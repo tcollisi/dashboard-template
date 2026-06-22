@@ -2,43 +2,32 @@
  * App.tsx
  * ========
  *
- * Wurzel der React-Anwendung. Definiert das Routing (welche URL zeigt
- * welche Seite) und bindet den AuthProvider ein, damit alle Seiten auf
- * den Login-Status zugreifen können.
+ * Mit Authelia entfallen Login- und Register-Seiten komplett.
+ * Die App hat nur noch eine Route: das Dashboard.
+ * Wer nicht eingeloggt ist, wird von Authelia (vor dem React-Code)
+ * automatisch zum Login-Portal umgeleitet.
  */
 
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
-import Login from "./pages/Login";
-import Register from "./pages/Register";
 import Dashboard from "./pages/Dashboard";
 
 export default function App() {
   return (
-    // BrowserRouter aktiviert das clientseitige Routing (URL wechselt ohne
-    // Seiten-Reload). AuthProvider umschließt alle Routes, damit jede
-    // Seite per useAuth() auf den eingeloggten User zugreifen kann.
     <BrowserRouter>
       <AuthProvider>
         <Routes>
-          {/* Öffentliche Routen - für jeden erreichbar */}
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-
-          {/* Geschützte Route - nur für eingeloggte User */}
           <Route
-            path="/dashboard"
+            path="/"
             element={
               <ProtectedRoute>
                 <Dashboard />
               </ProtectedRoute>
             }
           />
-
-          {/* Startseite leitet zum Dashboard weiter (ProtectedRoute
-              leitet ggf. weiter zu /login falls nicht eingeloggt) */}
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          {/* Alle anderen Pfade → Startseite */}
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>
     </BrowserRouter>

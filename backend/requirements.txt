@@ -1,37 +1,22 @@
 # requirements.txt
 # =================
-# Python-Abhängigkeiten für das Backend.
-# Installation: pip install -r requirements.txt
-#
-# Versionen sind bewusst mit Mindestversion (>=) statt exakt fixiert,
-# damit kleinere Bugfix-Updates automatisch reinkommen. Für Produktion
-# kann man später mit "pip freeze > requirements.lock.txt" exakte
-# Versionen einfrieren, um reproduzierbare Builds zu garantieren.
+# Mit Authelia als Auth-Layer entfallen JWT- und Passwort-Bibliotheken.
+# Der Stack vereinfacht sich erheblich.
 
 # --- Web-Framework ---
-fastapi>=0.110.0          # Das eigentliche API-Framework
-uvicorn[standard]>=0.27.0 # ASGI-Server, der die FastAPI-App tatsächlich ausführt
+fastapi>=0.110.0
+uvicorn[standard]>=0.27.0
 
 # --- Datenbank ---
-sqlalchemy>=2.0.0         # ORM für die Datenbank-Anbindung
+sqlalchemy>=2.0.0
 
 # --- Konfiguration ---
-pydantic>=2.6.0           # Datenvalidierung (kommt meist schon mit FastAPI, hier explizit)
-pydantic-settings>=2.2.0  # Liest Settings aus Umgebungsvariablen/.env-Datei
-email-validator>=2.1.0    # Wird von Pydantic's EmailStr-Typ benötigt
-
-# --- Authentifizierung ---
-python-jose[cryptography]>=3.3.0  # Erstellen/Validieren von JWT-Tokens
-passlib[bcrypt]>=1.7.4            # Sicheres Passwort-Hashing
-# WICHTIG: bcrypt explizit auf 4.0.1 gepinnt. Neuere bcrypt-Versionen (4.1+)
-# haben eine inkompatible API-Änderung, die mit passlib's bcrypt-Backend-
-# Erkennung kollidiert (bekannter Bug: "password cannot be longer than 72 bytes"
-# tritt auch bei kurzen Passwörtern fälschlich auf). Version 4.0.1 ist die
-# letzte bekannt stabile Kombination mit passlib 1.7.x.
-bcrypt==4.0.1
+pydantic>=2.6.0
+pydantic-settings>=2.2.0
+email-validator>=2.1.0
 
 # --- WebSocket ---
-websockets>=12.0          # Wird von uvicorn/FastAPI für WebSocket-Support benötigt
+websockets>=12.0
 
 # --- Sonstiges ---
-python-multipart>=0.0.9   # Wird für Formular-Daten/File-Uploads benötigt (z.B. später für Avatar-Upload)
+python-multipart>=0.0.9

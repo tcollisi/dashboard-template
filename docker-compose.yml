@@ -1,54 +1,69 @@
 # docker-compose.yml
 # ====================
 #
-# Startet die gesamte Anwendung (Backend + Frontend) mit einem einzigen Befehl:
+# Startet Backend + Frontend. Caddy und Authelia laufen bereits auf
+# deinem Server (server.collisi.com) und werden hier NICHT neu gestartet -
+# dieser Stack hängt sich ins bestehende Docker-Netzwerk ein.
+#
+# Starten:
 #   docker compose up --build
 #
-# Danach erreichbar unter: http://localhost  (Frontend)
-#                           http://localhost/api/docs  (API-Dokumentation)
-#
-# Für die Entwicklung empfiehlt sich aber das lokale Starten ohne Docker
-# (schnelleres Hot-Reload), siehe README.md.
+# Wichtig: Der Stack muss im selben Docker-Netzwerk wie Caddy/Authelia
+# laufen (oder über ein externes Netzwerk erreichbar sein).
+# Standardmäßig erstellt Docker Compose ein eigenes Netzwerk "dashboard_net".
+# Caddy muss dann auf "dashboard-backend" und "dashboard-frontend" zugreifen
+# können - entweder über ein gemeinsames externes Netzwerk oder über
+# explizite Netzwerk-Konfiguration (siehe Kommentar unten).
 
 services:
 
-  # --- FastAPI Backend ---
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    container_name: dashboard-backend
     restart: unless-stopped
     environment:
-      # Überschreibt die Defaults aus config.py. Werte können auch aus
-      # einer .env-Datei kommen (docker compose liest .env automatisch ein).
       - DATABASE_URL=sqlite:///./data/dashboard.db
-      - SECRET_KEY=${SECRET_KEY:-CHANGE-ME-IN-PRODUCTION}
       - DEBUG=false
-      # Erlaubt Anfragen vom Frontend-Container (nginx läuft auf Port 80).
-      - CORS_ORIGINS=http://localhost,http://frontend
+      # CORS ist im Produktionsbetrieb hinter Caddy nicht nötig,
+      # aber für lokale Entwicklung konfigurierbar.
+      - CORS_ORIGINS=http://localhost:5173,http://localhost:8000
     volumes:
-      # Persistiert die SQLite-Datenbank außerhalb des Containers,
-      # damit sie bei `docker compose down` / Neubau nicht verloren geht.
       - backend_data:/app/data
-    # Backend ist im Docker-Netzwerk über den Namen "backend" erreichbar
-    # (wird in nginx.conf genutzt), aber NICHT direkt von außen.
+    # KEIN "ports:" hier - der Port ist NUR intern im Docker-Netzwerk
+    # erreichbar (über den Container-Namen "dashboard-backend").
+    # Das verhindert, dass jemand das Backend direkt von außen aufruft
+    # und die Authelia-Header selbst setzt.
     expose:
       - "8000"
+    networks:
+      - dashboard_net
 
-  # --- React Frontend (nginx) ---
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+    container_name: dashboard-frontend
     restart: unless-stopped
-    ports:
-      # Port 80 im Container wird auf Port 80 auf dem Host gemappt ->
-      # Anwendung ist unter http://localhost erreichbar.
-      - "80:80"
+    expose:
+      - "80"
     depends_on:
       - backend
+    networks:
+      - dashboard_net
 
 volumes:
-  # Benanntes Volume für die SQLite-Datenbank - bleibt auch nach
-  # `docker compose down` erhalten (erst `docker compose down -v` löscht es).
   backend_data:
+
+networks:
+  dashboard_net:
+    # Option A (Standard): Eigenes Netzwerk, Caddy muss explizit
+    # dazugefügt werden (in Caddys docker-compose.yml):
+    #   networks:
+    #     - dashboard_default  (oder dashboard_net)
+    #
+    # Option B: Externes Netzwerk nutzen, das Caddy bereits kennt:
+    # Kommentiere die obige "dashboard_net:"-Definition aus und nutze:
+    # external: true
+    # name: caddy_net   # Name des bestehenden Caddy-Netzwerks

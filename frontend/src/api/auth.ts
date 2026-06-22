@@ -2,41 +2,38 @@
  * api/auth.ts
  * ============
  *
- * Bündelt alle API-Aufrufe, die mit Authentifizierung zu tun haben.
- * Komponenten (z.B. Login.tsx) importieren diese Funktionen, statt direkt
- * mit apiClient zu arbeiten - das hält die Komponenten schlank und macht
- * die API-Logik wiederverwendbar/testbar.
+ * API-Funktionen für Benutzer-Informationen.
+ *
+ * Mit Authelia entfällt login()/register()/logout() komplett aus unserem Code.
+ * - Login  → Authelia-Portal (Browser-Redirect, kein API-Call)
+ * - Logout → Authelia-Logout-URL direkt aufrufen
+ *
+ * Was wir noch brauchen: getCurrentUser(), um beim App-Start zu wissen,
+ * wer eingeloggt ist (Name für die Navigationsleiste etc.).
  */
 
 import apiClient from "./client";
-import type { LoginPayload, RegisterPayload, TokenResponse, User } from "./types";
+import type { AutheliaUser } from "./types";
 
 /**
- * Loggt einen User ein und gibt das Token zurück.
+ * Lädt die Profildaten des aktuell eingeloggten Users vom Backend.
  *
- * Wirft bei falschen Anmeldedaten einen Fehler (Axios wirft automatisch
- * bei HTTP-Statuscodes >= 400), den die aufrufende Komponente per
- * try/catch behandeln kann.
+ * Das Backend liest die Authelia-Header aus und gibt die User-Daten zurück.
+ * Wenn niemand eingeloggt ist (kein Authelia-Header), antwortet das Backend
+ * mit 401 - was Authelia normalerweise verhindert, da es die Session prüft
+ * bevor die Anfrage das Backend erreicht.
  */
-export async function login(payload: LoginPayload): Promise<TokenResponse> {
-  const response = await apiClient.post<TokenResponse>("/auth/login", payload);
-  return response.data;
-}
-
-/** Registriert einen neuen User. Gibt die (öffentlichen) User-Daten zurück. */
-export async function register(payload: RegisterPayload): Promise<User> {
-  const response = await apiClient.post<User>("/auth/register", payload);
+export async function getCurrentUser(): Promise<AutheliaUser> {
+  const response = await apiClient.get<AutheliaUser>("/users/me");
   return response.data;
 }
 
 /**
- * Lädt die Profildaten des aktuell eingeloggten Users.
+ * Leitet den Browser zum Authelia-Logout-Endpoint.
  *
- * Wird z.B. beim App-Start aufgerufen, um zu prüfen, ob ein gespeichertes
- * Token noch gültig ist UND um die User-Daten für die UI zu bekommen
- * (siehe AuthContext.tsx).
+ * Nach dem Logout leitet Authelia automatisch zum Login-Portal um.
+ * Die URL muss zu deiner Authelia-Installation passen.
  */
-export async function getCurrentUser(): Promise<User> {
-  const response = await apiClient.get<User>("/users/me");
-  return response.data;
+export function logout(autheliaBaseUrl: string = "https://auth.collisi.com"): void {
+  window.location.href = `${autheliaBaseUrl}/logout`;
 }
