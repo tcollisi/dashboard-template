@@ -1,13 +1,54 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>frontend</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard</title>
+
+  <!--
+    Tailwind CSS via CDN - kein Build-Step nötig.
+    Die CDN-Version scannt den DOM und generiert CSS on-the-fly.
+    Für Produktion ausreichend, da wir keinen riesigen CSS-Output haben.
+  -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!--
+    Tailwind Konfiguration - Dark Mode, Farben etc.
+    Muss NACH dem Tailwind-Script stehen.
+  -->
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+    }
+  </script>
+</head>
+
+<body class="bg-slate-950 text-white">
+  <!-- React hängt die App hier rein -->
+  <div id="root"></div>
+
+  <!--
+    React + ReactDOM via esm.sh CDN als ES-Module.
+    esm.sh konvertiert npm-Pakete zu browser-kompatiblen ES-Modulen.
+    Kein npm install, kein Build nötig.
+
+    type="module" ist entscheidend: aktiviert ES-Module im Browser,
+    erlaubt import/export Syntax in allen unseren .js-Dateien.
+  -->
+  <script type="module">
+    // React global verfügbar machen für alle Module
+    import React from 'https://esm.sh/react@18';
+    import ReactDOM from 'https://esm.sh/react-dom@18/client';
+
+    // Diese Referenzen in window speichern, damit alle Module
+    // darauf zugreifen können ohne eigene Imports zu benötigen
+    window.React = React;
+    window.ReactDOM = ReactDOM;
+
+    // Unsere App starten
+    const { default: App } = await import('./src/app.js');
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(React.createElement(App));
+  </script>
+</body>
 </html>
