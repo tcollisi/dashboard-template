@@ -1,0 +1,27 @@
+/*
+ * index.css
+ * ==========
+ *
+ * Globale Styles der Anwendung.
+ *
+ * Die Zeile `@import "tailwindcss";` ist die GESAMTE Konfiguration, die
+ * Tailwind CSS v4 braucht, um zu funktionieren. Anders als in v3 müssen
+ * wir hier keine @tailwind base/components/utilities-Direktiven mehr
+ * einzeln auflisten - das passiert automatisch.
+ *
+ * Eigene globale Anpassungen (z.B. Basis-Schriftart, Scrollbar-Styling)
+ * können unterhalb des Imports ergänzt werden.
+ */
+
+@import "tailwindcss";
+
+/* Sorgt für eine angenehme Basis-Optik ohne Browser-Standard-Ränder. */
+body {
+  margin: 0;
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+}

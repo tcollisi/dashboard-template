@@ -1,0 +1,54 @@
+# docker-compose.yml
+# ====================
+#
+# Startet die gesamte Anwendung (Backend + Frontend) mit einem einzigen Befehl:
+#   docker compose up --build
+#
+# Danach erreichbar unter: http://localhost  (Frontend)
+#                           http://localhost/api/docs  (API-Dokumentation)
+#
+# Für die Entwicklung empfiehlt sich aber das lokale Starten ohne Docker
+# (schnelleres Hot-Reload), siehe README.md.
+
+services:
+
+  # --- FastAPI Backend ---
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      # Überschreibt die Defaults aus config.py. Werte können auch aus
+      # einer .env-Datei kommen (docker compose liest .env automatisch ein).
+      - DATABASE_URL=sqlite:///./data/dashboard.db
+      - SECRET_KEY=${SECRET_KEY:-CHANGE-ME-IN-PRODUCTION}
+      - DEBUG=false
+      # Erlaubt Anfragen vom Frontend-Container (nginx läuft auf Port 80).
+      - CORS_ORIGINS=http://localhost,http://frontend
+    volumes:
+      # Persistiert die SQLite-Datenbank außerhalb des Containers,
+      # damit sie bei `docker compose down` / Neubau nicht verloren geht.
+      - backend_data:/app/data
+    # Backend ist im Docker-Netzwerk über den Namen "backend" erreichbar
+    # (wird in nginx.conf genutzt), aber NICHT direkt von außen.
+    expose:
+      - "8000"
+
+  # --- React Frontend (nginx) ---
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      # Port 80 im Container wird auf Port 80 auf dem Host gemappt ->
+      # Anwendung ist unter http://localhost erreichbar.
+      - "80:80"
+    depends_on:
+      - backend
+
+volumes:
+  # Benanntes Volume für die SQLite-Datenbank - bleibt auch nach
+  # `docker compose down` erhalten (erst `docker compose down -v` löscht es).
+  backend_data:
